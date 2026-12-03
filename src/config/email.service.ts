@@ -4,6 +4,7 @@ export interface SendMailOptions {
   to: string | string[];
   subject: string;
   htmlBody: string;
+  textBody?: string;
   attachements?: Attachement[];
 }
 
@@ -36,7 +37,7 @@ export class EmailService {
 
   async sendEmail( options: SendMailOptions ): Promise<boolean> {
 
-    const { to, subject, htmlBody, attachements = [] } = options;
+    const { to, subject, htmlBody, textBody, attachements = [] } = options;
 
 
     try {
@@ -45,10 +46,12 @@ export class EmailService {
         to: to,
         subject: subject,
         html: htmlBody,
+        text: textBody,
         attachments: attachements,
       });
       return true;
     } catch ( error ) {
+      console.error("[EmailService] No se pudo enviar el correo:", (error as Error).message);
       return false;
     }
   }

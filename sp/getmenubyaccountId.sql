@@ -65,3 +65,5 @@ BEGIN
 END //
 
 DELIMITER ;
+
+nro de service de claro:0002368275

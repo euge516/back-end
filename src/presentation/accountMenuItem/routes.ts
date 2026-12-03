@@ -11,13 +11,12 @@ export class AccountMenuItemRoutes{
 
         const datasource = new AccountMenuItemDataSourceInfra();
         const todoRepository = new AccountMenuItemRepositoryInfra(datasource);        
-        const ctrl = new AccountMenuItemController( todoRepository );       
+        const ctrl = new AccountMenuItemController( todoRepository );  
         
-        
-        router.post('/',ctrl.post);        
-        // router.use(AuthToken);
-        router.get('/:id/full',ctrl.getAccountMenuItems);
+        router.get('/:id/full',ctrl.getAccountMenuItems);       
+        router.use(AuthToken);
         router.get('/:id',ctrl.get);
+        router.post('/',ctrl.post); 
         router.put('/:id',ctrl.put);
         router.delete('/:id',ctrl.delete);
 

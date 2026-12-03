@@ -11,13 +11,11 @@ export class SubCategoryRoutes{
 
         const datasource = new SubCategoryDataSourceInfra();
         const todoRepository = new SubCategoryRepositoryInfra(datasource);        
-        const ctrl = new SubCategoryController( todoRepository );       
+        const ctrl = new SubCategoryController( todoRepository );
         
-        
+        router.use(AuthToken);
         router.get('/sub-category/:id',ctrl.getSubCategories);
         router.get('/:id',ctrl.get); 
-
-        router.use(AuthToken);
         router.post('/',ctrl.post); 
         router.put('/:id',ctrl.put);
         router.delete('/:id',ctrl.delete);

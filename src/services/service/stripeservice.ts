@@ -13,14 +13,14 @@ export class StripeService {
 
   constructor() {
     this.stripe = new Stripe(envs.STRIPE_SECRET_KEY!, {
-      apiVersion: '1.0.0.0' as any,
+      apiVersion: '2020-08-27' as any,
     });
   }
 
   /**
    * Crear Payment Intent para pagos de una sola vez
    */
-  async createPaymentIntent(
+  public async createPaymentIntent(
     data: CreatePaymentIntentRequest
   ): Promise<CreatePaymentIntentResponse> {
     try {
@@ -52,24 +52,33 @@ export class StripeService {
   /**
    * Crear sesión de Checkout para flujo de pago completo
    */
-  async createCheckoutSession(
+  public async createCheckoutSession(
     data: CreateCheckoutSessionRequest
   ): Promise<CreateCheckoutSessionResponse> {
     try {
       const session = await this.stripe.checkout.sessions.create({
         payment_method_types: ['card'],
-        line_items: [
-          {
-            price: data.priceId,
-            quantity: data.quantity || 1,
+        line_items: [ data.metadata ? {
+          price_data: { 
+            currency: 'usd',
+            product_data: {
+              name: 'Default Product',  
+            },
+            unit_amount: 1000,
           },
-        ],
+          quantity: data.quantity || 1,
+        }: {
+          price: data.priceId,
+          quantity: data.quantity || 1,
+        }],
         mode: 'payment',
         success_url: data.successUrl,
         cancel_url: data.cancelUrl,
         customer_email: data.customerEmail,
         metadata: data.metadata || {},
       });
+
+      console.log('Created checkout session:', session);
 
       return {
         sessionId: session.id,
@@ -84,7 +93,7 @@ export class StripeService {
   /**
    * Crear producto y precio en Stripe
    */
-  async createProduct(productData: {
+  public async createProduct(productData: {
     name: string;
     description: string;
     price: number;
@@ -117,7 +126,7 @@ export class StripeService {
   /**
    * Recuperar un Payment Intent
    */
-  async retrievePaymentIntent(paymentIntentId: string): Promise<Stripe.PaymentIntent> {
+  public async retrievePaymentIntent(paymentIntentId: string): Promise<Stripe.PaymentIntent> {
     try {
       return await this.stripe.paymentIntents.retrieve(paymentIntentId);
     } catch (error) {
@@ -129,7 +138,7 @@ export class StripeService {
   /**
    * Confirmar un pago
    */
-  async confirmPayment(paymentIntentId: string): Promise<Stripe.PaymentIntent> {
+  public async confirmPayment(paymentIntentId: string): Promise<Stripe.PaymentIntent> {
     try {
       return await this.stripe.paymentIntents.confirm(paymentIntentId);
     } catch (error) {
@@ -141,7 +150,7 @@ export class StripeService {
   /**
    * Reembolsar un pago
    */
-  async refundPayment(paymentIntentId: string): Promise<Stripe.Refund> {
+  public async refundPayment(paymentIntentId: string): Promise<Stripe.Refund> {
     try {
       return await this.stripe.refunds.create({
         payment_intent: paymentIntentId,
@@ -155,7 +164,7 @@ export class StripeService {
   /**
    * Manejar webhook de Stripe
    */
-  async handleWebhookEvent(payload: Buffer, signature: string) {
+  public async handleWebhookEvent(payload: Buffer, signature: string) {
     try {
       const event = this.stripe.webhooks.constructEvent(
         payload,
@@ -173,7 +182,7 @@ export class StripeService {
   /**
    * Crear cliente en Stripe
    */
-  async createCustomer(email: string, name?: string): Promise<string> {
+  public async createCustomer(email: string, name?: string): Promise<string> {
     try {
       const customer = await this.stripe.customers.create({
         email,

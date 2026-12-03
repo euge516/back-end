@@ -1,3 +1,4 @@
+import { map } from 'rxjs';
 import { JsonObject } from "swagger-ui-express";
 import { ErrorSpecific } from "../../../../helpers";
 import { CreateSaleDetailDto } from "../saledetail/create-sale-detail.dto";
@@ -11,7 +12,7 @@ export class CreateSaleDto{
         public readonly FinalizeSale: boolean,
         public readonly SaleType: string,
         public readonly OpenWorkTurnId?: string,
-        public readonly Detail?: CreateSaleDetailDto
+        public readonly Detail?: CreateSaleDetailDto[]
     ){}
 
     public get values(){
@@ -38,7 +39,7 @@ export class CreateSaleDto{
         if ( FinalizeSale === undefined ) return [ErrorSpecific.ErrorEmpty('Debe especificar si la venta se finaliza o no'), undefined];
         if (!SaleType) return [ErrorSpecific.ErrorEmpty('Debe ingresar el tipo de venta'), undefined]; 
 
-        const [detailError, detailDto] = CreateSaleDetailDto.create(Detail || {});
+        const [detailError, detailDto] = Detail.map((entity: any) => CreateSaleDetailDto.create(entity)) /*CreateSaleDetailDto.create(Detail || {})*/;
         if (detailError) return [detailError, undefined];
 
         return [undefined, new CreateSaleDto(AccountId, InvoiceCode, IsOnline, Total, FinalizeSale, SaleType, OpenWorkTurnId, detailDto)];

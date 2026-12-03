@@ -11,13 +11,13 @@ export class ProductRoutes{
 
         const datasource = new ProductDataSourceInfra();
         const todoRepository = new ProductRepositoryInfra(datasource);        
-        const ctrl = new ProductController( todoRepository );       
+        const ctrl = new ProductController( todoRepository );  
         
-        
-        router.post('/',ctrl.post);        
-        // router.use(AuthToken);
-        router.get('/',ctrl.getProducts);
+        router.get('/',ctrl.getProducts);    
         router.get('/:id',ctrl.get);
+          
+        router.use(AuthToken);
+        router.post('/',ctrl.post);  
         router.put('/:id',ctrl.put);
         router.delete('/:id',ctrl.delete);
 

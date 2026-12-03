@@ -1,5 +1,6 @@
+import { map } from 'rxjs';
 import { prisma } from "../../../data";
-import { CreateSaleDto, SaleDataSource, SaleEntity, UpdateSaleDto } from "../../../domain";
+import { CreateSaleDetailDto, CreateSaleDto, SaleDataSource, SaleEntity, UpdateSaleDto } from "../../../domain";
 import { ErrorSpecific } from "../../../helpers";
 
 export class SaleDataSourceInfra implements SaleDataSource {
@@ -15,36 +16,40 @@ export class SaleDataSourceInfra implements SaleDataSource {
                     FinalizeSale: createDto.FinalizeSale,
                     SaleType: createDto.SaleType,
                     OpenWorkTurnId: createDto.OpenWorkTurnId,
-                    TotalProfit:  createDto.IsOnline == true ? createDto.Total : 0
+                    TotalProfit:  createDto.IsOnline == true ? createDto.Total : 0,
+                    saleDetails: {
+                        create: ((createDto.Detail ?? []) as CreateSaleDetailDto[]).map( detail => ({
+                            ProductId: detail.ProductId,
+                            Quantity: detail.Quantity,
+                            Price: detail.Price,
+                            SubCategoryId: detail.SubCategoryId,
+                            Profit: ((Number(detail!.Price)) * detail!.Quantity)-((Number((prisma.lots.findFirst({where:{ProductId: detail.ProductId}})).then( u => {
+                                return u?.PurchasePrice;
+                            })) || 0)),
+                        }) )
+                    },
+                    Points: createDto.IsOnline === true ?{ 
+                        create:[
+                            {
+                                AccountId: createDto.AccountId,
+                                Point: Math.floor(Number(createDto.Total) / 10),
+                                ExpiredDatePoint: new Date( new Date().setFullYear( new Date().getFullYear() + 1 ) )
+                            }
+                        ]
+                    }: undefined
                 }
             });
 
-            const entity = await prisma.saleDetails.create({
-                data:{
-                    SaleId: newSale.Id,
-                    ProductId: createDto.Detail!.ProductId!,
-                    Quantity: createDto.Detail!.Quantity,
-                    Price: createDto.Detail!.Price,
-                    Profit:  ((Number(createDto.Detail!.Price)) * createDto.Detail!.Quantity)-((Number((await prisma.lots.findFirst({where:{ProductId: createDto.Detail!.ProductId}}))?.PurchasePrice) || 0)) ,
-                    SubCategoryId: createDto.Detail!.SubCategoryId,
-                    
-                }   
-            });
-
-             if (createDto.IsOnline) {
-                tx.points.create({
-                    data:{
-                        AccountId: createDto.AccountId,
-                        SaleId: newSale.Id,
-                        Point: Math.floor(Number(newSale.Total) / 10),
-                        ExpiredDatePoint: new Date( new Date().setFullYear( new Date().getFullYear() + 1 ) )
-                    }
-                });
-            }
-
+                // {
+                //     ProductId: createDto.Detail!.ProductId!,
+                //     Quantity: createDto.Detail!.Quantity,
+                //     Price: createDto.Detail!.Price,
+                //     Profit:  ((Number(createDto.Detail!.Price)) * createDto.Detail!.Quantity)-((Number((await prisma.lots.findFirst({where:{ProductId: createDto.Detail!.ProductId}}))?.PurchasePrice) || 0)) ,
+                //     SubCategoryId: createDto.Detail!.SubCategoryId,
+                // }
             return SaleEntity.fromObject(newSale);
         });
-         } catch (error) {            
+         } catch (error) {          
             throw error;
         } finally {
             await prisma.$disconnect();

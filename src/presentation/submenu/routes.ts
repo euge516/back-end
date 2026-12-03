@@ -11,11 +11,10 @@ export class SubMenuRoutes{
 
         const datasource = new SubMenuDataSourceInfra();
         const todoRepository = new SubMenuRepositoryInfra(datasource);        
-        const ctrl = new SubMenuController( todoRepository );       
-        
-        
-        router.post('/',ctrl.post);        
-        // router.use(AuthToken);
+        const ctrl = new SubMenuController( todoRepository );    
+              
+        router.use(AuthToken);
+        router.post('/',ctrl.post);  
         router.get('/',ctrl.getSubMenus);
         router.get('/:id',ctrl.get);
         router.put('/:id',ctrl.put);

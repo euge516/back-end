@@ -11,11 +11,10 @@ export class PresentationRoutes{
 
         const datasource = new PresentationDataSourceInfra();
         const todoRepository = new PresentationRepositoryInfra(datasource);        
-        const ctrl = new PresentationController( todoRepository );       
-        
-        
-        router.post('/',ctrl.post);        
-        // router.use(AuthToken);
+        const ctrl = new PresentationController( todoRepository ); 
+               
+        router.use(AuthToken);
+        router.post('/',ctrl.post); 
         router.get('/',ctrl.getPresentations);
         router.get('/:id',ctrl.get);
         router.put('/:id',ctrl.put);

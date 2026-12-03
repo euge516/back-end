@@ -1,4 +1,6 @@
 import { bcryptAdapter } from "../../config/bcrypt.adapter";
+import { ROLES } from '../../config/roles';
+import { defaultSelectionsForRole, replaceAccountMenus } from '../../domain/menu-access/menu-access';
 import { EmailService } from "../../config/email.service";
 import { envs } from "../../config/envs";
 import { JwtAdapter } from "../../config/jwt.adapter";
@@ -19,16 +21,19 @@ export class UserDataSourceInfra implements UserDatasource {
   async create(createuserDto: CreateUserDto,auth: RegisterAuthDto): Promise<LoginEntity> {
    try {
      return await prisma.$transaction(async (tx) => {
-       const existUser = await prisma.users.findFirst({
+       const existUser = await tx.users.findFirst({
          where: { Email: createuserDto.Email },
          select: { Email: true },
        });
-       let role = await prisma.roles.findFirst({
-         where: { Name: "Usuario" },
-       });
-       let roleId = auth.RoleId == undefined ? auth.RoleId : role?.Id;
+       if (existUser) throw CustomError.badRequest("Ya existe una cuenta con ese email");
 
-       if (existUser) throw CustomError.badRequest("Ya existio ese email");
+       // El rol NUNCA viene del cliente: todo registro público es COMPRADOR.
+       const role = await tx.roles.findFirst({ where: { Name: ROLES.COMPRADOR, State: 1 } });
+       if (!role) throw CustomError.internalServer("Rol COMPRADOR no configurado (ejecutá el seed)");
+       const roleId = role.Id;
+
+       const existAccount = await tx.accounts.findFirst({ where: { UserName: auth.UserName }, select: { Id: true } });
+       if (existAccount) throw CustomError.badRequest("Ese nombre de usuario ya está en uso");
 
        let pass = bcryptAdapter.has(auth.UserPass);
        const User = await tx.users.create({
@@ -66,46 +71,8 @@ export class UserDataSourceInfra implements UserDatasource {
           }
        });
 
-       let menu = await prisma.menues.findMany({
-        where:{
-          State: 1
-        }
-       });
-
-       for (let index = 0; index < menu.length; index++) {
-        const element = menu[index];
-        if( element.Name !== 'ABM' && element.Name !== 'Asignar menu'){
-          let accountmenu = await tx.accountMenus.create({
-              data:{
-                MenuId:element.Id,
-                AccountId: account!.Id,            
-                CreatedDate: new Date(Date.now()),            
-              }
-            });
-            
-          let submenu = await prisma.subMenues.findMany({
-            where:{
-              AND:[
-                { MenuId: element.Id },
-                { State: 1 }
-              ]
-            }
-          });
-
-          for (let index = 0; index < submenu.length; index++) {
-            const element = submenu[index];
-            await tx.accountMenuItem.create({
-              data:{
-                SubMenuId:element.Id,
-                AccountMenuId: accountmenu.Id,
-                AccountId: account!.Id
-              }
-            });
-          }
-        }
-       
-        
-       }
+       // Menús por defecto del comprador, en la misma transacción.
+       await replaceAccountMenus(tx, account.Id, await defaultSelectionsForRole(tx, ROLES.COMPRADOR));
        //* JWT <----- Para mantener la autencation
 
        const token: any = await JwtAdapter.generateToken({
@@ -126,6 +93,8 @@ export class UserDataSourceInfra implements UserDatasource {
        return {
          UserName: auth.UserName,
          token: token,
+         Role: role.Name,
+         User: { Id: User.Id, FirstName: User.FirstName, LastName: User.LastName, Email: User.Email },
        };
      });
    } catch (error) {

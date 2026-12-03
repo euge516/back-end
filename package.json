@@ -14,7 +14,8 @@
     "build": "rimraf ./dist && tsc",
     "start": "npm run build && node dist/app.js",
     "prima:migrate:prod": "prisma migrate deploy",
-    "db:seed": "npx prisma db seed"
+    "db:seed": "npx prisma db seed",
+    "test": "node --require ts-node/register --test src/domain/checkout/checkout.spec.ts src/services/service/webhook.spec.ts src/domain/orders/orders.spec.ts"
   },
   "devDependencies": {
     "@types/compression": "^1.7.5",
@@ -56,7 +57,9 @@
     "multer": "^2.0.1",
     "nodemailer": "^6.10.0",
     "nodemon": "^3.1.9",
+    "socket.io": "^4.8.4",
     "stripe": "^19.3.1",
-    "swagger-jsdoc": "^6.2.8"
+    "swagger-jsdoc": "^6.2.8",
+    "zod": "^3.25.76"
   }
 }

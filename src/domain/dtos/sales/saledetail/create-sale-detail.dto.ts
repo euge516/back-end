@@ -26,7 +26,7 @@ constructor(
     public static create(props:{[key:string]:any}):[JsonObject?, CreateSaleDetailDto?] {
         const { SaleId, ProductId, Quantity, Price, SubCategoryId } = props; 
 
-        if (!ProductId) return [ErrorSpecific.ErrorEmpty('Debe seleccionar el producto'), undefined];
+        // if (!ProductId) return [ErrorSpecific.ErrorEmpty('Debe seleccionar el producto'), undefined];
         if (!Quantity) return [ErrorSpecific.ErrorEmpty('Debe ingresar la cantidad'), undefined];
         if (!Price) return [ErrorSpecific.ErrorEmpty('Debe ingresar el precio'), undefined];
 

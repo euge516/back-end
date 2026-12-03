@@ -5,6 +5,9 @@ import { UserDataSourceInfra } from "../../infractructure/datasource/user.dataso
 import { EmailService } from "../../config/email.service";
 import { envs } from "../../config/envs";
 import { AuthToken } from "../../Middlewares/authtoken";
+import { requireRole } from "../../Middlewares/require-role";
+import { ADMIN_ROLES } from "../../config/roles";
+import { getUserMenus, putUserMenus } from "../menu-access/handlers";
 
 export class UserRoutes{
 
@@ -19,16 +22,18 @@ export class UserRoutes{
           );
         const datasource = new UserDataSourceInfra(emailService);
         const todoRepository = new UserRepositoryInfra(datasource);        
-        const Ctrl = new UserController( todoRepository );    
+        const Ctrl = new UserController( todoRepository );  
 
-
-        router.post('/',Ctrl.post);
-        
+        router.post('/',Ctrl.post);       
         router.use(AuthToken);
-        router.get('/',Ctrl.getUsers);     
-        router.get('/:id',Ctrl.get);
-        router.put('/:id',Ctrl.put);
-        router.delete('/:id',Ctrl.delete);
+        // Asignación de menús: solo ADMIN / SUPER_ADMIN.
+        router.get('/:id/menus', requireRole(...ADMIN_ROLES), getUserMenus);
+        router.put('/:id/menus', requireRole(...ADMIN_ROLES), putUserMenus);
+        // Gestión de usuarios (incluye datos de cuentas): solo administración.
+        router.get('/',requireRole(...ADMIN_ROLES),Ctrl.getUsers);     
+        router.get('/:id',requireRole(...ADMIN_ROLES),Ctrl.get);
+        router.put('/:id',requireRole(...ADMIN_ROLES),Ctrl.put);
+        router.delete('/:id',requireRole(...ADMIN_ROLES),Ctrl.delete);
 
         return router;
     }

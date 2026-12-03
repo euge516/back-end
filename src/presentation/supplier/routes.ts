@@ -11,11 +11,10 @@ export class SupplierRoutes{
   
         const datasource = new SupplierDataSourceInfra();  
         const supplierRepository = new SupplierRepositoryInfra(datasource);          
-        const ctrl = new SupplierController( supplierRepository );         
-          
-          
-        router.post('/',ctrl.post);          
-        // router.use(AuthToken);  
+        const ctrl = new SupplierController( supplierRepository );
+                
+        router.use(AuthToken);   
+        router.post('/',ctrl.post);   
         router.get('/',ctrl.getSuppliers);  
         router.get('/:id',ctrl.get);  
         router.put('/:id',ctrl.put);  

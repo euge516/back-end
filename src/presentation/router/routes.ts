@@ -30,6 +30,11 @@ import { AccountMenuItemRoutes } from "../accountMenuItem/routes";
 import { PointRoutes } from "../sales/point/routes";
 import { SaleDetailRoutes } from "../sales/saledetail/routes";
 import { SaleRoutes } from "../sales/sale/routes";
+import { PaymentRoutes } from "../payment/routes";
+import { CheckoutRoutes } from "../checkout/routes";
+import { PosRoutes } from "../pos/routes";
+import { OrdersRoutes } from "../orders/routes";
+import { PointsRoutes } from "../points/routes";
 //#endregion
 
 
@@ -57,6 +62,11 @@ export class AppRoutes{
         router.use(`/api/${ envs.APP_API_VERSION }/points`, PointRoutes.route);
         router.use(`/api/${ envs.APP_API_VERSION }/saledetails`, SaleDetailRoutes.route);
         router.use(`/api/${ envs.APP_API_VERSION }/sales`, SaleRoutes.route);
+        router.use(`/api/${ envs.APP_API_VERSION }/payments`, PaymentRoutes.route);
+        router.use(`/api/${ envs.APP_API_VERSION }/checkout`, CheckoutRoutes.route);
+        router.use(`/api/${ envs.APP_API_VERSION }/pos`, PosRoutes.route);
+        router.use(`/api/${ envs.APP_API_VERSION }/orders`, OrdersRoutes.route);
+        router.use(`/api/${ envs.APP_API_VERSION }/loyalty`, PointsRoutes.route);
         return router;
     }
 }

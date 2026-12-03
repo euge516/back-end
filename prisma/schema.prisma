@@ -63,6 +63,7 @@ model Accounts {
   sessions  Session[]
   sales    Sales[]
   Points  Points[]
+  cashSessions CashSessions[]
 }
 
 model Roles {
@@ -272,6 +273,15 @@ model Sales {
   FinalizeSale      Boolean
   TotalProfit       Decimal   @db.Decimal(18, 2)
   SaleType          String
+  TrackingCode      String?   @unique @db.VarChar(30)
+  PaymentIntentId   String?   @unique @db.VarChar(100)
+  CustomerEmail     String?   @db.VarChar(100)
+  Subtotal          Decimal?  @db.Decimal(18, 2)
+  Tax               Decimal?  @db.Decimal(18, 2)
+  Shipping          Decimal?  @db.Decimal(18, 2)
+  Discount          Decimal?  @db.Decimal(18, 2)
+  FulfillmentStatus String    @default("PENDIENTE") @db.VarChar(20)
+  StatusUpdatedAt   DateTime?
   CreatedAt         DateTime @default(now())
   UpdatedAt         DateTime @updatedAt
   State             Int      @default(1)
@@ -280,6 +290,23 @@ model Sales {
   saleDetails    SaleDetails[]
   PayDetail      PayDetails[]
   Points          Points[]
+
+  @@index([FulfillmentStatus])
+  @@index([OpenWorkTurnId])
+}
+
+/// Turno de caja de un empleado: se abre solo con la primera venta y se cierra con el reporte Z.
+model CashSessions {
+  Id            String    @id @default(cuid())
+  AccountId     String
+  OpenedAt      DateTime  @default(now())
+  ClosedAt      DateTime?
+  OpeningAmount Decimal   @default(0) @db.Decimal(18, 2)
+  ZNumber       Int?
+  ZReport       Json?
+
+  account Accounts @relation(fields: [AccountId], references: [Id])
+  @@index([AccountId, ClosedAt])
 }
 
 model SaleDetails {
@@ -313,7 +340,9 @@ model PayDetails {
 
 model Points {
   Id                String   @id @default(cuid())
-  SaleId            String
+  SaleId            String?
+  /// EARN (suma, Point > 0) o REDEEM (canje, Point < 0)
+  Kind              String   @default("EARN") @db.VarChar(10)
   AccountId         String  
   Point             BigInt
   ExpiredDatePoint  DateTime
@@ -321,6 +350,6 @@ model Points {
   updatedAt         DateTime @updatedAt
   state             Int      @default(1)
 
-  sale         Sales     @relation(fields: [SaleId], references: [Id])
+  sale         Sales?    @relation(fields: [SaleId], references: [Id])
   account         Accounts     @relation(fields: [AccountId], references: [Id])
 }

@@ -4,6 +4,8 @@ import { CreateUserDto } from "../../domain/dtos/user/create-user.dto";
 import { CreateUser, DeleteUser, GetUser, GetUsers, UpdateUser, UpdateUserDto } from "../../domain";
 import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library";
 import { ErrorSpecific } from "../../helpers";
+import { CustomError } from "../../helpers/error/custom.error";
+import { registerSchema } from "../../domain/validation/register.schema";
 
 
 export class UserController{
@@ -38,13 +40,20 @@ export class UserController{
 
     public post = (req:Request, res:Response) =>{
         
-    const [error, createuserDto] = CreateUserDto.create(req.body);
+    // Registro público: validación estricta; el rol lo asigna el backend (COMPRADOR), nunca el cliente.
+        const parsed = registerSchema.safeParse(req.body);
+        if ( !parsed.success )
+            return res.status(400).json({ message: parsed.error.issues.map(i => i.message).join('; '), issues: parsed.error.issues });
+
+        const [error, createuserDto] = CreateUserDto.create(parsed.data);
         if ( error ) return res.status(400).json(error);
 
        new CreateUser( this.Repository )
        .execute( createuserDto!,createuserDto?.auth! )
-       .then( todo => res.json(todo) )
+       .then( todo => res.status(201).json(todo) )
        .catch ( error =>  {
+            if ( error instanceof CustomError )
+                return res.status(error.statusCode).json({ message: error.message });
             if( error instanceof PrismaClientKnownRequestError)
                 return ErrorSpecific.ErrorDB( error );
             return res.status(404).json({ error })}

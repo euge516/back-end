@@ -3,10 +3,14 @@ import compression from 'compression';
 import path from 'path';
 import swaggerui from 'swagger-ui-express';
 import cors from 'cors';
+import http from 'http';
+import { notifications } from '../services/service/notification.service';
 
 import swaggerspc from './../swagger';
 import { configureBigIntSerialization } from '../utils/bigint-serializer';
 import { bigIntSerializer } from '../Middlewares/bigint-middleware';
+import { stripeWebhookHandler } from './checkout/routes';
+import { envs } from '../config/envs';
 
 interface Options{
     PORT: number; 
@@ -33,6 +37,8 @@ export class Server{
 
         configureBigIntSerialization();
         //** Middlewares */
+        // Webhook de Stripe: body CRUDO, debe registrarse antes de express.json().
+        this.app.post(`/api/${ envs.APP_API_VERSION }/checkout/webhook`, express.raw({ type: 'application/json' }), stripeWebhookHandler);
         this.app.use(express.json()) //* To transform the data to raw json example
         this.app.use(express.urlencoded({ extended:true })) //* In case you send the data in another way, for example x-www-form-urlencoded
         this.app.use( compression() );
@@ -56,7 +62,9 @@ export class Server{
             res.sendFile(indexPath);
         });
 
-        this.app.listen(this.port, () =>{
+        const httpServer = http.createServer(this.app);
+        notifications.init(httpServer);
+        httpServer.listen(this.port, () =>{
             console.log(`Running port ${ this.port }`)
         });
     }

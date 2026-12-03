@@ -11,11 +11,10 @@ export class RoleRoutes{
 
         const datasource = new RoleDataSourceInfra();
         const todoRepository = new RoleRepositoryInfra(datasource);        
-        const ctrl = new RoleController( todoRepository );       
-        
-        
-        router.post('/',ctrl.post);        
-        // router.use(AuthToken);
+        const ctrl = new RoleController( todoRepository );     
+             
+        router.use(AuthToken);
+        router.post('/',ctrl.post);   
         router.get('/',ctrl.getRoles);
         router.get('/:id',ctrl.get);
         router.put('/:id',ctrl.put);
