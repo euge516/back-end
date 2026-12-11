@@ -35,6 +35,7 @@ import { CheckoutRoutes } from "../checkout/routes";
 import { PosRoutes } from "../pos/routes";
 import { OrdersRoutes } from "../orders/routes";
 import { PointsRoutes } from "../points/routes";
+import { DashboardRoutes } from "../dashboard/routes";
 //#endregion
 
 
@@ -67,6 +68,7 @@ export class AppRoutes{
         router.use(`/api/${ envs.APP_API_VERSION }/pos`, PosRoutes.route);
         router.use(`/api/${ envs.APP_API_VERSION }/orders`, OrdersRoutes.route);
         router.use(`/api/${ envs.APP_API_VERSION }/loyalty`, PointsRoutes.route);
+        router.use(`/api/${ envs.APP_API_VERSION }/dashboard`, DashboardRoutes.route);
         return router;
     }
 }

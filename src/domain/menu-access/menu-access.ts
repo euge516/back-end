@@ -10,15 +10,16 @@ export interface MenuSelection {
 
 /** Nombres de menú que recibe por defecto cada rol (los administra el seed; luego un admin los ajusta). */
 export const PUBLIC_MENUS = ['Inicio', 'Categoria', 'Oferta', 'Beneficios', 'Nuestra Marca', 'Contacto'];
+export const DASHBOARD_MENU = 'Dashboard';
 export const POS_MENU = 'Ventas';
 export const ORDERS_MENU = 'Pedidos online';
 export const ADMIN_MENUS = ['ABM', 'Asignar menu'];
 
 export const DEFAULT_MENUS_BY_ROLE: Record<RoleCode, string[]> = {
     [ROLES.COMPRADOR]: PUBLIC_MENUS,
-    [ROLES.EMPLEADO]: ['Inicio', POS_MENU, ORDERS_MENU],
-    [ROLES.ADMIN]: ['Inicio', POS_MENU, ORDERS_MENU, ...ADMIN_MENUS],
-    [ROLES.SUPER_ADMIN]: [...PUBLIC_MENUS, POS_MENU, ORDERS_MENU, ...ADMIN_MENUS],
+    [ROLES.EMPLEADO]: [DASHBOARD_MENU, POS_MENU, ORDERS_MENU],
+    [ROLES.ADMIN]: [DASHBOARD_MENU, POS_MENU, ORDERS_MENU, ...ADMIN_MENUS],
+    [ROLES.SUPER_ADMIN]: [...PUBLIC_MENUS, DASHBOARD_MENU, POS_MENU, ORDERS_MENU, ...ADMIN_MENUS],
 };
 
 type Tx = Prisma.TransactionClient;

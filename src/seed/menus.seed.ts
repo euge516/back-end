@@ -7,6 +7,7 @@ interface SeedMenu {
 
 const MENUS: SeedMenu[] = [
     { name: 'Inicio', description: 'Pagina principal', url: '/', position: 0 },
+    { name: 'Dashboard', description: 'Panel de control del punto de venta', url: 'dashboard', position: 0 },
     {
         name: 'Categoria', description: 'Todos las categorias', url: 'category', position: 1, subs: [
             { name: 'Deportes', description: 'Todo relacionada al deporte', url: 'products/sport' },
@@ -26,7 +27,7 @@ const MENUS: SeedMenu[] = [
             { name: 'ABM Categorias', description: 'Todo relacionada a las categorias', url: 'products/categoryactions' },
             { name: 'ABM tipo de pago', description: 'Todo relacionada con tipo de pago', url: 'products/paymenttypeactions' },
             { name: 'ABM Presentaciones', description: 'Todo relacionada con presentaciones', url: 'products/presentationactions' },
-            { name: 'ABM Provedores', description: 'Todo relacionada con proveedores', url: 'products/suplierActions' },
+            { name: 'Proveedores', description: 'Todo relacionada con proveedores', url: 'products/supplierActions' },
             { name: 'ABM Lotes', description: 'Stock y precios por lote', url: 'products/lotactions' },
         ],
     },
@@ -75,5 +76,26 @@ export async function seedMenus(prisma: PrismaClient) {
             if (!has) await prisma.accountMenuItem.create({ data: { AccountId: am.AccountId, SubMenuId: sub.Id, AccountMenuId: am.Id } });
         }
     }
+    await migrateStaffInicioToDashboard(prisma);
     console.log(`  ✓ menús: ${MENUS.length} (con submenús)`);
+}
+
+/**
+ * "Inicio" es el menú del e-commerce (landing). El personal interno (EMPLEADO / ADMIN) pasa a tener "Dashboard"
+ * en su lugar; SUPER_ADMIN conserva ambos. Idempotente: se puede correr en cada seed.
+ */
+async function migrateStaffInicioToDashboard(prisma: PrismaClient) {
+    const dashboard = await prisma.menues.findUnique({ where: { Name: 'Dashboard' } });
+    const inicio = await prisma.menues.findUnique({ where: { Name: 'Inicio' } });
+    if (!dashboard) return;
+    const staff = await prisma.accounts.findMany({
+        where: { State: 1, Role: { Name: { in: ['EMPLEADO', 'ADMIN', 'SUPER_ADMIN'] } } },
+        include: { Role: true },
+    });
+    for (const acc of staff) {
+        const has = await prisma.accountMenus.findFirst({ where: { AccountId: acc.Id, MenuId: dashboard.Id } });
+        if (!has) await prisma.accountMenus.create({ data: { AccountId: acc.Id, MenuId: dashboard.Id, CreatedDate: new Date() } });
+        if (inicio && acc.Role.Name !== 'SUPER_ADMIN')
+            await prisma.accountMenus.deleteMany({ where: { AccountId: acc.Id, MenuId: inicio.Id } });
+    }
 }

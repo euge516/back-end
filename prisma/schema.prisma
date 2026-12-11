@@ -293,6 +293,7 @@ model Sales {
 
   @@index([FulfillmentStatus])
   @@index([OpenWorkTurnId])
+  @@index([SaleType, CreatedAt])
 }
 
 /// Turno de caja de un empleado: se abre solo con la primera venta y se cierra con el reporte Z.
@@ -304,9 +305,48 @@ model CashSessions {
   OpeningAmount Decimal   @default(0) @db.Decimal(18, 2)
   ZNumber       Int?
   ZReport       Json?
+  /// Cierre con conteo: lo contado, lo esperado (congelado al cerrar) y la diferencia.
+  ClosingAmount     Decimal? @db.Decimal(18, 2)
+  ExpectedCash      Decimal? @db.Decimal(18, 2)
+  Difference        Decimal? @db.Decimal(18, 2)
+  /// Quién cerró (puede ser un admin distinto del cajero).
+  ClosedByAccountId String?
+  CloseNote         String?  @db.VarChar(250)
 
-  account Accounts @relation(fields: [AccountId], references: [Id])
+  account   Accounts        @relation(fields: [AccountId], references: [Id])
+  leftovers CashLeftovers[]
   @@index([AccountId, ClosedAt])
+  @@index([OpenedAt])
+}
+
+/// Dinero que un cajero deja en la caja para el próximo turno. ConsumedBySessionId = turno que lo tomó como fondo inicial.
+model CashLeftovers {
+  Id                  String    @id @default(cuid())
+  CashSessionId       String
+  CreatedById         String
+  Amount              Decimal   @db.Decimal(18, 2)
+  Note                String?   @db.VarChar(250)
+  CreatedAt           DateTime  @default(now())
+  ConsumedBySessionId String?
+  ConsumedAt          DateTime?
+
+  session CashSessions @relation(fields: [CashSessionId], references: [Id])
+  @@index([CashSessionId])
+  @@index([ConsumedBySessionId, CreatedAt])
+}
+
+/// Auditoría de acciones sensibles (cierre de caja, dinero dejado, etc.).
+model AuditLogs {
+  Id             String   @id @default(cuid())
+  Action         String   @db.VarChar(40)
+  EntityType     String   @db.VarChar(40)
+  EntityId       String   @db.VarChar(100)
+  ActorAccountId String
+  Payload        Json?
+  CreatedAt      DateTime @default(now())
+
+  @@index([EntityType, EntityId])
+  @@index([CreatedAt])
 }
 
 model SaleDetails {

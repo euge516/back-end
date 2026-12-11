@@ -99,10 +99,12 @@ export class PosRoutes {
 
         /** Abre la caja con un monto inicial. */
         router.post('/cash/open', handle(async req => {
-            const amount = Number(req.body?.openingAmount ?? 0);
-            if (!Number.isFinite(amount) || amount < 0) throw CustomError.badRequest('Monto inicial inválido');
+            // Sin monto: se usa el dinero que dejó el cajero anterior (si hay).
+            const raw = req.body?.openingAmount;
+            const amount = raw === undefined || raw === null || raw === '' ? undefined : Number(raw);
+            if (amount !== undefined && (!Number.isFinite(amount) || amount < 0)) throw CustomError.badRequest('Monto inicial inválido');
             const id = (req as any).userlogin.Id;
-            await cash.open(id, Math.round(amount * 100) / 100);
+            await cash.open(id, amount === undefined ? undefined : Math.round(amount * 100) / 100);
             return cash.current(id);
         }));
 

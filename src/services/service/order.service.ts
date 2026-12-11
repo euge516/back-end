@@ -106,6 +106,11 @@ export class OrderService {
 
         try {
             const sale = await prisma.$transaction(async tx => {
+                // Venta de mostrador: el turno debe seguir abierto. FOR SHARE se serializa con el cierre de caja (FOR UPDATE).
+                if (p.cashSessionId) {
+                    const open = await tx.$queryRaw<{ Id: string }[]>`SELECT Id FROM CashSessions WHERE Id = ${p.cashSessionId} AND ClosedAt IS NULL FOR SHARE`;
+                    if (open.length === 0) throw new CustomError(409, 'La caja se cerró mientras vendías: reintentá la venta');
+                }
                 for (const line of lines) await this.consumeStock(tx, line);
 
                 return tx.sales.create({
