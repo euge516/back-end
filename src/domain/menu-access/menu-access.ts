@@ -109,3 +109,17 @@ export async function menuTreeForAccount(tx: Tx | typeof import('../../data').pr
         .filter(n => !n.HasSubMenu || n.SubMenu.length > 0)
         .sort((x, y) => x.Position - y.Position);
 }
+
+/** Menú público (sin sesión): los mismos ítems que ve un COMPRADOR, sin depender de una cuenta. */
+export async function publicMenuTree(tx: Tx | typeof import('../../data').prisma): Promise<MenuNode[]> {
+    const menus = await (tx as Tx).menues.findMany({
+        where: { Name: { in: PUBLIC_MENUS }, State: 1 },
+        include: { SubMenu: { where: { State: 1 } } },
+    });
+    return menus
+        .map(m => ({
+            Id: m.Id, Name: m.Name, Url: m.Url, Position: m.Position, Description: m.Description, HasSubMenu: m.HasSubMenu,
+            SubMenu: m.SubMenu.map(s => ({ Id: s.Id, Name: s.Name, Url: s.Url, Description: s.Description })),
+        }))
+        .sort((x, y) => x.Position - y.Position);
+}

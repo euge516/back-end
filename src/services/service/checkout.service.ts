@@ -6,7 +6,9 @@ import { EmailService } from '../../config/email.service';
 import { CustomError } from '../../helpers/error/custom.error';
 import { CartItemInput, cartFromMetadata, cartToMetadata } from '../../domain/checkout/cart-items';
 import { fromCents } from '../../domain/checkout/pricing';
-import { OrderService, Quote } from './order.service';
+import { OrderService, POINT_VALUE, Quote } from './order.service';
+import { pointsBalance } from './points.service';
+import { maxRedeemPoints } from '../../domain/checkout/redeem';
 import { notifications } from './notification.service';
 import {
     OrderEmailData, orderEmailSubject, renderOrderHtml, renderOrderText,
@@ -30,6 +32,10 @@ const toBreakdown = (q: Quote) => ({
     currency: envs.CURRENCY,
 });
 
+/** Puntos que se pueden canjear: el saldo, sin bajar el cobro con tarjeta del mínimo que acepta Stripe. */
+const maxRedeemFor = (balance: number, totalCents: number) =>
+    maxRedeemPoints(balance, fromCents(totalCents), envs.MIN_ONLINE_CHARGE, POINT_VALUE);
+
 export class CheckoutService {
     // El SDK de Stripe usa su apiVersion por defecto (la fijada por la versión instalada).
     private readonly stripe = new Stripe(envs.STRIPE_SECRET_KEY);
@@ -47,25 +53,42 @@ export class CheckoutService {
      * `clientKey` (Idempotency-Key del navegador) + cuenta + carrito → misma clave Stripe,
      * así un doble clic o un reintento de red NO crea otro cobro.
      */
-    async createIntent(buyer: Buyer, items: CartItemInput[], clientKey: string) {
+    async createIntent(buyer: Buyer, items: CartItemInput[], clientKey: string, redeemPoints = 0) {
         const quote = await this.orders.quote(items, true);
         if (quote.totals.totalCents <= 0) throw CustomError.badRequest('El total debe ser mayor a cero');
+
+        // Canje de puntos: el servidor decide cuánto se cobra (nunca el navegador).
+        if (!Number.isInteger(redeemPoints) || redeemPoints < 0)
+            throw CustomError.badRequest('Los puntos a canjear deben ser un entero positivo');
+        const { balance } = await pointsBalance(buyer.accountId);
+        const maxRedeem = maxRedeemFor(balance, quote.totals.totalCents);
+        if (redeemPoints > balance) throw CustomError.badRequest(`Saldo de puntos insuficiente (${balance})`);
+        if (redeemPoints > maxRedeem)
+            throw CustomError.badRequest(`Podés canjear hasta ${maxRedeem} puntos en esta compra (el cobro mínimo con tarjeta es ${envs.MIN_ONLINE_CHARGE})`);
+        const redeemCents = Math.round(redeemPoints * POINT_VALUE * 100);
+        const chargeCents = quote.totals.totalCents - redeemCents;
 
         const canonical = [...items].sort((a, b) => a.productId.localeCompare(b.productId))
             .map(i => `${i.productId}:${i.quantity}`).join(',');
         const idempotencyKey = 'pi_' + createHash('sha256')
-            .update(`${buyer.accountId}|${canonical}|${quote.totals.totalCents}|${clientKey}`)
+            .update(`${buyer.accountId}|${canonical}|${quote.totals.totalCents}|${redeemPoints}|${clientKey}`)
             .digest('hex');
 
         const intent = await this.stripe.paymentIntents.create({
-            amount: quote.totals.totalCents,
+            amount: chargeCents,
             currency: envs.CURRENCY,
             automatic_payment_methods: { enabled: true },
             receipt_email: buyer.email,
-            metadata: { accountId: buyer.accountId, ...cartToMetadata(items) },
+            metadata: { accountId: buyer.accountId, redeemPoints: String(redeemPoints), ...cartToMetadata(items) },
         }, { idempotencyKey });
 
-        return { clientSecret: intent.client_secret!, paymentIntentId: intent.id, ...toBreakdown(quote) };
+        return {
+            clientSecret: intent.client_secret!, paymentIntentId: intent.id, ...toBreakdown(quote),
+            points: {
+                balance, pointValue: POINT_VALUE, maxRedeem, redeemed: redeemPoints,
+                redeemValue: fromCents(redeemCents), toPay: fromCents(chargeCents),
+            },
+        };
     }
 
     /**
@@ -173,10 +196,11 @@ export class CheckoutService {
         };
 
         const items = cartFromMetadata(intent.metadata as Record<string, string>);
+        const redeemPoints = Number(intent.metadata?.redeemPoints ?? 0) || 0;
         let quote: Quote;
         try {
             quote = await this.orders.quote(items, true);
-            if (quote.totals.totalCents !== intent.amount_received)
+            if (quote.totals.totalCents - Math.round(redeemPoints * POINT_VALUE * 100) !== intent.amount_received)
                 throw CustomError.badRequest('Los precios cambiaron mientras pagabas');
         } catch (error) {
             const done = await alreadyCreated();
@@ -193,6 +217,8 @@ export class CheckoutService {
             result = await this.orders.finalize({
                 accountId: buyer.accountId, customerEmail: buyer.email, quote, isOnline: true,
                 paymentType: 'STRIPE_CARD', paymentReference: intent.id, paymentIntentId: intent.id,
+                // El saldo se vuelve a validar (con la cuenta bloqueada) al registrar el pedido; si ya no alcanza, se reembolsa.
+                customer: redeemPoints > 0 ? { accountId: buyer.accountId, redeemPoints } : undefined,
             });
         } catch (error) {
             const done = await alreadyCreated();
@@ -204,7 +230,7 @@ export class CheckoutService {
 
         const view = this.toOrderView(result.sale, quote);
         if (result.created) {
-            void this.sendConfirmationEmail(buyer, quote, result.sale.TrackingCode!);
+            void this.sendConfirmationEmail(buyer, quote, result.sale.TrackingCode!, redeemPoints);
             // Aviso en tiempo real a empleados y admins (no debe romper la compra si falla).
             try {
                 notifications.toStaff('order:new', {
@@ -220,7 +246,7 @@ export class CheckoutService {
     async getOrder(accountId: string, trackingCode: string, isAdmin: boolean) {
         const sale = await prisma.sales.findUnique({
             where: { TrackingCode: trackingCode },
-            include: { saleDetails: true },
+            include: { saleDetails: true, Points: true },
         });
         if (!sale || (sale.AccountId !== accountId && !isAdmin))
             throw CustomError.notFound('Pedido no encontrado');
@@ -235,7 +261,11 @@ export class CheckoutService {
     }
 
     private toOrderView(sale: any, quote?: Quote) {
+        const redeemed = -((sale.Points ?? []) as any[]).filter(p => p.Kind === 'REDEEM').reduce((a, p) => a + Number(p.Point), 0);
         return {
+            pointsRedeemed: redeemed,
+            pointsValue: redeemed * POINT_VALUE,
+            paid: Math.round((Number(sale.Total) - redeemed * POINT_VALUE) * 100) / 100,
             trackingCode: sale.TrackingCode,
             total: Number(sale.Total),
             subtotal: Number(sale.Subtotal ?? 0),
@@ -260,7 +290,7 @@ export class CheckoutService {
         }
     }
 
-    private async sendConfirmationEmail(buyer: Buyer, quote: Quote, trackingCode: string) {
+    private async sendConfirmationEmail(buyer: Buyer, quote: Quote, trackingCode: string, redeemPointsUsed = 0) {
         const data: OrderEmailData = {
             customerName: buyer.name,
             trackingCode,
@@ -269,6 +299,7 @@ export class CheckoutService {
             tax: fromCents(quote.totals.taxCents),
             shipping: fromCents(quote.totals.shippingCents),
             total: fromCents(quote.totals.totalCents),
+            pointsValue: Math.round(redeemPointsUsed * POINT_VALUE * 100) / 100,
             currency: envs.CURRENCY,
             trackingUrl: `${envs.FRONTEND_URL}/products/order/${trackingCode}`,
         };

@@ -39,7 +39,8 @@ export class CheckoutRoutes {
         router.post('/intent', handle(async req => {
             const key = String(req.header('Idempotency-Key') ?? '');
             if (key.length < 8 || key.length > 100) throw CustomError.badRequest('Falta Idempotency-Key');
-            return service.createIntent(await buyerOf(req), parseCartItems(req.body?.items), key);
+            const redeemPoints = Number(req.body?.redeemPoints ?? 0);
+            return service.createIntent(await buyerOf(req), parseCartItems(req.body?.items), key, redeemPoints);
         }));
 
         router.post('/confirm', handle(async req =>

@@ -5,6 +5,7 @@ import { prisma } from '../../data';
 import { CustomError } from '../../helpers/error/custom.error';
 import { STAFF_ROLES } from '../../config/roles';
 import { POINT_VALUE } from '../../services/service/order.service';
+import { lockAccount, pointsBalance } from '../../services/service/points.service';
 
 const handle = (fn: (req: Request) => Promise<any>) => (req: Request, res: Response) =>
     fn(req).then(body => res.json(body)).catch(error => {
@@ -13,16 +14,6 @@ const handle = (fn: (req: Request) => Promise<any>) => (req: Request, res: Respo
         console.error('[points]', error?.message ?? error);
         res.status(500).json({ message: 'Error inesperado' });
     });
-
-/** Saldo = suma de movimientos vigentes (EARN suma, REDEEM resta); los vencidos no cuentan. */
-export async function pointsBalance(accountId: string, db: Pick<typeof prisma, 'points'> = prisma) {
-    const rows = await db.points.findMany({
-        where: { AccountId: accountId, state: 1, OR: [{ Kind: 'REDEEM' }, { ExpiredDatePoint: { gt: new Date() } }] },
-        orderBy: { createdAt: 'desc' },
-    });
-    const balance = rows.reduce((a, p) => a + Number(p.Point), 0);
-    return { balance: Math.max(0, balance), rows };
-}
 
 export class PointsRoutes {
     static get route(): Router {
@@ -39,6 +30,17 @@ export class PointsRoutes {
             };
         }));
 
+        /** Mostrador: busca un cliente por usuario y devuelve su saldo para ofrecer el canje. */
+        router.get('/customer/:userName', requireRole(...STAFF_ROLES), handle(async req => {
+            const account = await prisma.accounts.findFirst({
+                where: { UserName: String(req.params.userName).trim(), State: 1 },
+                include: { User: { select: { FirstName: true, LastName: true } } },
+            });
+            if (!account) throw CustomError.notFound('No existe un cliente con ese usuario');
+            const { balance } = await pointsBalance(account.Id);
+            return { userName: account.UserName, fullName: [account.User?.FirstName, account.User?.LastName].filter(Boolean).join(' '), balance, pointValue: POINT_VALUE };
+        }));
+
         /** Canje en mostrador: el empleado descuenta puntos de un cliente y obtiene el importe a bonificar. */
         router.post('/redeem', requireRole(...STAFF_ROLES), handle(async req => {
             const userName = String(req.body?.userName ?? '').trim();
@@ -51,7 +53,7 @@ export class PointsRoutes {
 
             return prisma.$transaction(async tx => {
                 // Bloquea la cuenta: dos canjes simultáneos no pueden gastar el mismo saldo.
-                await tx.$queryRaw`SELECT Id FROM Accounts WHERE Id = ${account.Id} FOR UPDATE`;
+                await lockAccount(tx, account.Id);
                 const { balance } = await pointsBalance(account.Id, tx);
                 if (points > balance) throw CustomError.badRequest(`Saldo insuficiente (${balance} puntos)`);
                 await tx.points.create({

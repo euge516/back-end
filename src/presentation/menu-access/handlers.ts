@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../../data';
 import { ROLES } from '../../config/roles';
 import { CustomError } from '../../helpers/error/custom.error';
-import { menuTreeForAccount, replaceAccountMenus } from '../../domain/menu-access/menu-access';
+import { menuTreeForAccount, publicMenuTree, replaceAccountMenus } from '../../domain/menu-access/menu-access';
 
 const assignSchema = z.object({
     menus: z.array(z.object({
@@ -18,6 +18,9 @@ const run = (fn: (req: Request) => Promise<unknown>) => (req: Request, res: Resp
         console.error('[menu-access]', error?.message ?? error);
         res.status(500).json({ message: 'Error inesperado al procesar los menús' });
     });
+
+/** GET /menus/public → menú de la tienda para visitantes (sin sesión). */
+export const getPublicMenus = run(async () => ({ menus: await publicMenuTree(prisma) }));
 
 /** GET /menus/me → árbol de menús asignados a la cuenta autenticada. */
 export const getMyMenus = run(async req => {

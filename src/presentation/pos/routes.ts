@@ -3,7 +3,7 @@ import { AuthToken } from '../../Middlewares/authtoken';
 import { requireRole } from '../../Middlewares/require-role';
 import { parseCartItems } from '../../domain/checkout/cart-items';
 import { fromCents } from '../../domain/checkout/pricing';
-import { OrderService } from '../../services/service/order.service';
+import { OrderService, POINT_VALUE } from '../../services/service/order.service';
 import { CashService } from '../../services/service/cash.service';
 import { buildTicket } from '../../services/service/ticket.service';
 import { CustomError } from '../../helpers/error/custom.error';
@@ -77,19 +77,36 @@ export class PosRoutes {
             const quote = await orders.quote(items, false, discountPercent);   // en mostrador no hay envío
             const total = fromCents(quote.totals.totalCents);
 
+            // Cliente identificado por usuario: acumula puntos y (opcional) los canjea (1 punto = $1).
+            const customerUserName = String(req.body?.customerUserName ?? '').trim();
+            const redeemPoints = Number(req.body?.redeemPoints ?? 0);
+            if (!Number.isInteger(redeemPoints) || redeemPoints < 0)
+                throw CustomError.badRequest('Los puntos a canjear deben ser un entero positivo');
+            if (redeemPoints > 0 && !customerUserName)
+                throw CustomError.badRequest('Para canjear puntos indicá el usuario del cliente');
+            if (redeemPoints * POINT_VALUE > total)
+                throw CustomError.badRequest('No se pueden canjear más puntos que el total de la venta');
+            let customer: { accountId: string; redeemPoints: number } | undefined;
+            if (customerUserName) {
+                const found = await prisma.accounts.findFirst({ where: { UserName: customerUserName, State: 1 } });
+                if (!found) throw CustomError.notFound('No existe un cliente con ese usuario');
+                customer = { accountId: found.Id, redeemPoints };
+            }
+            const toPay = Math.round((total - redeemPoints * POINT_VALUE) * 100) / 100;   // lo que se cobra en el medio de pago
+
             let received: number | undefined;
             let change = 0;
             if (method === 'CASH') {
                 received = Number(req.body?.amountReceived);
-                if (!Number.isFinite(received) || received < total)
+                if (!Number.isFinite(received) || received < toPay)
                     throw CustomError.badRequest('El efectivo recibido no alcanza para cubrir el total');
-                change = Math.round((received - total) * 100) / 100;
+                change = Math.round((received - toPay) * 100) / 100;
             }
 
             const session = await cash.getOrOpen(account.Id);
             const { sale } = await orders.finalize({
                 accountId: account.Id, customerEmail: null, quote, isOnline: false,
-                paymentType: method, paymentReference: method, cashSessionId: session.Id,
+                paymentType: method, paymentReference: method, cashSessionId: session.Id, customer,
             });
             return buildTicket(sale.TrackingCode!, { reprint: false, amountReceived: received, change });
         }));

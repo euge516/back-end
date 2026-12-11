@@ -5,6 +5,7 @@ import { CustomError } from '../../helpers/error/custom.error';
 import { CartItemInput } from '../../domain/checkout/cart-items';
 import { computeTotals, fromCents, PricingConfig, Totals } from '../../domain/checkout/pricing';
 import { generateTrackingCode } from '../../domain/checkout/tracking-code';
+import { lockAccount, pointsBalance } from './points.service';
 
 /** 1 punto cada $10 gastados; 1 punto canjeado = $1 de descuento. */
 export const POINTS_PER_CURRENCY_UNIT = 10;
@@ -44,6 +45,8 @@ export interface FinalizeParams {
     paymentIntentId?: string;
     /** Turno de caja (solo ventas de mostrador). */
     cashSessionId?: string;
+    /** Mostrador: cliente identificado por usuario; acumula puntos y puede canjearlos. */
+    customer?: { accountId: string; redeemPoints: number };
 }
 
 /**
@@ -106,6 +109,16 @@ export class OrderService {
 
         try {
             const sale = await prisma.$transaction(async tx => {
+                const redeem = p.customer?.redeemPoints ?? 0;
+                const redeemValue = Math.round(redeem * POINT_VALUE * 100) / 100;
+                const total = fromCents(totals.totalCents);
+                if (p.customer && redeem > 0) {
+                    if (redeemValue > total) throw CustomError.badRequest('No se pueden canjear más puntos que el total de la venta');
+                    await lockAccount(tx, p.customer.accountId);
+                    const { balance } = await pointsBalance(p.customer.accountId, tx);
+                    if (redeem > balance) throw CustomError.badRequest(`Saldo de puntos insuficiente (${balance})`);
+                }
+                const paid = Math.round((total - redeemValue) * 100) / 100;
                 // Venta de mostrador: el turno debe seguir abierto. FOR SHARE se serializa con el cierre de caja (FOR UPDATE).
                 if (p.cashSessionId) {
                     const open = await tx.$queryRaw<{ Id: string }[]>`SELECT Id FROM CashSessions WHERE Id = ${p.cashSessionId} AND ClosedAt IS NULL FOR SHARE`;
@@ -140,22 +153,28 @@ export class OrderService {
                             })),
                         },
                         PayDetail: {
-                            create: [{
-                                PaymentTypeId: p.paymentType,
-                                Amount: fromCents(totals.totalCents),
-                                CodeLotePayment: p.paymentReference,
-                            }],
+                            create: [
+                                ...(paid > 0 || redeemValue === 0 ? [{ PaymentTypeId: p.paymentType, Amount: paid, CodeLotePayment: p.paymentReference }] : []),
+                                ...(redeemValue > 0 ? [{ PaymentTypeId: 'POINTS', Amount: redeemValue, CodeLotePayment: 'POINTS' }] : []),
+                            ],
                         },
-                        Points: p.isOnline ? {
-                            create: [{
-                                AccountId: p.accountId,
-                                Kind: "EARN",
-                                Point: BigInt(Math.floor(fromCents(totals.totalCents) / POINTS_PER_CURRENCY_UNIT)),
-                                ExpiredDatePoint: new Date(new Date().setFullYear(new Date().getFullYear() + 1)),
-                            }],
+                        Points: (p.isOnline || p.customer) ? {
+                            create: [
+                                {
+                                    AccountId: p.isOnline ? p.accountId : p.customer!.accountId,
+                                    Kind: 'EARN',
+                                    // Se gana sobre lo efectivamente pagado (no sobre lo cubierto con puntos).
+                                    Point: BigInt(Math.floor(paid / POINTS_PER_CURRENCY_UNIT)),
+                                    ExpiredDatePoint: new Date(new Date().setFullYear(new Date().getFullYear() + 1)),
+                                },
+                                ...(redeem > 0 ? [{
+                                    AccountId: p.customer!.accountId, Kind: 'REDEEM', Point: BigInt(-redeem),
+                                    ExpiredDatePoint: new Date('2999-12-31'),
+                                }] : []),
+                            ],
                         } : undefined,
                     },
-                    include: { saleDetails: true },
+                    include: { saleDetails: true, Points: true },
                 });
             });
             return { sale, created: true };
@@ -172,7 +191,7 @@ export class OrderService {
     findByPaymentIntent(paymentIntentId: string) {
         return prisma.sales.findUnique({
             where: { PaymentIntentId: paymentIntentId },
-            include: { saleDetails: true },
+            include: { saleDetails: true, Points: true },
         });
     }
 

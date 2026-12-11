@@ -7,6 +7,8 @@ export interface OrderEmailData {
     tax: number;
     shipping: number;
     total: number;
+    /** Importe cubierto con puntos (0 si no se canjearon). */
+    pointsValue?: number;
     currency: string;
     trackingUrl: string;
 }
@@ -37,6 +39,7 @@ export function renderOrderText(d: OrderEmailData): string {
         `Impuestos: ${money(d.tax, d.currency)}`,
         `Envío: ${d.shipping === 0 ? 'Gratis' : money(d.shipping, d.currency)}`,
         `Total: ${money(d.total, d.currency)}`,
+        ...(d.pointsValue ? [`Pagado con puntos: -${money(d.pointsValue, d.currency)}`, `Pagado con tarjeta: ${money(d.total - d.pointsValue, d.currency)}`] : []),
         '',
         `Seguí tu pedido: ${d.trackingUrl}`,
         '',
@@ -77,6 +80,8 @@ export function renderOrderHtml(d: OrderEmailData): string {
             <tr><td style="padding:2px 0;color:#555;">Impuestos</td><td style="text-align:right;color:#555;">${money(d.tax, d.currency)}</td></tr>
             <tr><td style="padding:2px 0;color:#555;">Envío</td><td style="text-align:right;color:#555;">${d.shipping === 0 ? 'Gratis' : money(d.shipping, d.currency)}</td></tr>
             <tr><td style="padding:10px 0;font-weight:bold;font-size:16px;color:#222;">Total</td><td style="text-align:right;font-weight:bold;font-size:16px;color:#222;">${money(d.total, d.currency)}</td></tr>
+            ${d.pointsValue ? `<tr><td style="padding:2px 0;color:#605cbf;">Pagado con puntos</td><td style="text-align:right;color:#605cbf;">-${money(d.pointsValue, d.currency)}</td></tr>
+            <tr><td style="padding:2px 0;color:#555;">Pagado con tarjeta</td><td style="text-align:right;color:#555;">${money(d.total - d.pointsValue, d.currency)}</td></tr>` : ''}
           </table>
         </td></tr>
         <tr><td style="padding:8px 24px 28px;text-align:center;">
